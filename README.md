@@ -353,37 +353,121 @@ echo "(define default-im-name 'skk)" > ~/.uim
 
 ## mozc
 
-```zsh
-sudo apt install fcitx fcitx-mozc dbus-x11
-```
+### Japanese Input Method (Fcitx5 + Mozc)
+
+#### Install
 
 ```zsh
-im-config
+sudo apt install \
+  fcitx5 \
+  fcitx5-mozc \
+  fcitx5-config-qt \
+  fcitx5-frontend-gtk2 \
+  fcitx5-frontend-gtk3 \
+  fcitx5-frontend-gtk4 \
+  fcitx5-frontend-qt5 \
+  fcitx5-frontend-qt6 \
+  dbus-x11 \
+  im-config
 ```
 
-Select `fcitx`
+#### Configure
 
 ```zsh
-fcitx-configtool
+im-config -n fcitx5
 ```
 
-Add `mozc`
+Log out and log back in.
 
 ```zsh
-$ sudo apt install fcitx fcitx-mozc dbus-x11
-# im-config -> select "fcitx"
-$ fcitx-configtool
-# + mozc
+fcitx5-configtool
 ```
 
-Edit `~/.xinitrc`
+##### Input Method
 
+- Add `Mozc` to Current Input Method.
+
+##### Global Options
+
+Enable `Show Advanced Options`.
+
+| Option | Value |
+| --- | --- |
+| Show preedit in application | Enabled |
+| Activate Input Method | `Alt_R` |
+| Deactivate Input Method | `Alt_L` |
+| Trigger Input Method | None |
+
+##### Firefox
+
+Open `about:config` and set the following preference to prevent the menu bar from appearing when pressing Alt.
+
+| Preference | Value |
+| --- | --- |
+| `ui.key.menuAccessKeyFocuses` | `false` |
+
+#### Environment Variables
+
+```zsh
+env | grep -E '^(GTK_IM_MODULE|QT_IM_MODULE|XMODIFIERS)='
 ```
-export DefaultImModule=fcitx
-export GTK_IM_MODULE=fcitx
-export QT_IM_MODULE=fcitx
-export XMODIFIERS=@im=fcitx
-fcitx-autostart
+
+Expected output:
+
+```text
+GTK_IM_MODULE=fcitx
+QT_IM_MODULE=fcitx
+XMODIFIERS=@im=fcitx
+```
+
+These variables are configured automatically by `im-config` when the X session loads its configuration.
+
+The identifier is `fcitx`, not `fcitx5`.
+
+#### Autostart
+
+```zsh
+pgrep -ax fcitx5
+```
+
+If Fcitx5 does not start automatically, add the following to `~/.config/i3/config`:
+
+```conf
+exec --no-startup-id fcitx5 -d
+```
+
+To restart Fcitx5 manually:
+
+```zsh
+fcitx5 -r -d
+```
+
+#### Keyboard Shortcuts
+
+##### Input Method
+
+| Shortcut | Action |
+| --- | --- |
+| Left Alt | English input |
+| Right Alt | Japanese input |
+
+##### Alacritty
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl + Shift + C | Copy to CLIPBOARD |
+| Ctrl + Shift + V | Paste from CLIPBOARD |
+| Shift + Insert | Paste from PRIMARY |
+| Middle Click | Paste from PRIMARY |
+
+#### Clipboard
+
+```zsh
+# CLIPBOARD
+xsel -ob
+
+# PRIMARY
+xsel -op
 ```
 
 ## emacs mozc
