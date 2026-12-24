@@ -70,6 +70,152 @@ https://wiki.debian.org/WiFi/HowToUse
 sudo ifup wlp61s0
 ```
 
+## WireGuard setup
+
+Use WireGuard to connect to a Debian server without exposing SSH to the Internet. The following example uses the `10.77.77.0/24` VPN network, UDP port `51820`, and one client (`10.77.77.10`). Choose a private subnet that does not overlap with your local networks.
+
+### Generate keys (server and client)
+
+On each Debian machine, generate its own key pair once. Do not reuse or overwrite an existing key pair.
+
+```bash
+sudo apt install wireguard
+sudo install -d -m 700 /etc/wireguard
+sudo sh -c 'umask 077; wg genkey | tee /etc/wireguard/wg.key | wg pubkey > /etc/wireguard/wg.pub'
+sudo cat /etc/wireguard/wg.pub
+```
+
+Exchange only the public keys. Keep the private key and configuration files private (`600`).
+
+### Server setup
+
+Create `/etc/wireguard/wg0.conf`:
+
+```bash
+sudo touch /etc/wireguard/wg0.conf
+sudo chmod 600 /etc/wireguard/wg0.conf
+sudoedit /etc/wireguard/wg0.conf
+```
+
+```ini
+[Interface]
+Address = 10.77.77.1/24
+ListenPort = 51820
+PrivateKey = SERVER_PRIVATE_KEY
+
+[Peer]
+PublicKey = CLIENT_PUBLIC_KEY
+AllowedIPs = 10.77.77.10/32
+```
+
+Replace `SERVER_PRIVATE_KEY` with the contents of the server's `wg.key` and `CLIENT_PUBLIC_KEY` with the client's public key.
+
+```bash
+sudo systemctl enable --now wg-quick@wg0
+sudo wg show
+```
+
+Allow inbound UDP port `51820` in the server and provider firewalls. Use the server's actual publicly reachable IP address; a proxied HTTP hostname cannot forward WireGuard traffic.
+
+### Client setup (Debian)
+
+Create `/etc/wireguard/vps.conf` with permissions `600`, using the client's private key and the server's public key.
+
+```bash
+sudo touch /etc/wireguard/vps.conf
+sudo chmod 600 /etc/wireguard/vps.conf
+sudoedit /etc/wireguard/vps.conf
+```
+
+```ini
+[Interface]
+Address = 10.77.77.10/32
+PrivateKey = CLIENT_PRIVATE_KEY
+
+[Peer]
+PublicKey = SERVER_PUBLIC_KEY
+Endpoint = 192.0.2.1:51820
+AllowedIPs = 10.77.77.1/32
+PersistentKeepalive = 25
+```
+
+Replace the documentation IP address (`192.0.2.1`) with the actual server address. `AllowedIPs` routes only the server's VPN address through the tunnel; regular Internet traffic uses the normal connection.
+
+```bash
+sudo wg-quick up vps
+sudo wg show
+ping -c 3 10.77.77.1
+ssh YOUR_USER@10.77.77.1
+```
+
+To disconnect:
+
+```bash
+sudo wg-quick down vps
+```
+
+Alternatively, manage the connection with systemd (do not use both methods at the same time):
+
+```bash
+sudo systemctl enable --now wg-quick@vps
+sudo systemctl disable --now wg-quick@vps
+```
+
+For macOS, `brew install wireguard-tools` provides the same CLI. Use a separate key pair and VPN address, and run `sudo wg-quick up /path/to/vps.conf` (or `down` to disconnect).
+
+### Add another client
+
+Generate a separate key pair for each client. Assign a unique VPN address and append a `[Peer]` section to the server's `wg0.conf`.
+
+```ini
+[Peer]
+PublicKey = SECOND_CLIENT_PUBLIC_KEY
+AllowedIPs = 10.77.77.20/32
+```
+
+Configure the second client's `Address` as `10.77.77.20/32` and keep its peer's `AllowedIPs` as `10.77.77.1/32`.
+
+Reload peer changes without stopping the tunnel:
+
+```bash
+sudo systemctl reload wg-quick@wg0
+sudo wg show wg0 allowed-ips
+```
+
+Each client must have its own key and distinct `AllowedIPs` on the server. If a peer shows `allowed ips: (none)`, check for duplicate addresses or missing settings.
+
+### Restrict SSH to WireGuard (optional)
+
+First confirm that a new SSH session through WireGuard works and that the provider's recovery console is accessible. Keep the existing SSH session open until verification is complete.
+
+The following UFW example assumes no existing firewall configuration and SSH on TCP port `22`. Replace `22` with the actual SSH port if necessary. Review existing listeners and rules before enabling UFW; allow any other services that must remain accessible.
+
+```bash
+sudo ss -lntup
+sudo nft list ruleset
+sudo apt install ufw
+sudo grep '^IPV6=' /etc/default/ufw
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 51820/udp
+sudo ufw allow in on wg0 to any port 22 proto tcp
+# Only for a public HTTP/HTTPS server:
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw enable
+sudo ufw status verbose
+```
+
+Ensure `IPV6=yes` in `/etc/default/ufw` before enabling the firewall. Remove any existing unrestricted SSH allow rule (e.g. `sudo ufw delete allow 22/tcp`) only after the VPN connection and console access have been verified.
+
+From a client, verify that a new SSH connection to the VPN address succeeds, and that SSH to the public IPv4 and IPv6 addresses fails. Never disable the WireGuard port on the provider firewall when restricting SSH.
+
+Helpful URLs
+
+- https://www.wireguard.com/quickstart/
+- https://manpages.debian.org/trixie/wireguard-tools/wg-quick.8.en.html
+- https://manpages.debian.org/trixie/ufw/ufw.8.en.html
+
 ## nocaps setup
 
 Edit `/etc/default/keyboard`
